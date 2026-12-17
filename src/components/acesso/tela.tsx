@@ -44,8 +44,8 @@ export function TelaAcesso({ titulo, sub, children }: { titulo: string; sub?: Re
         </div>
         <p className="ac-pedagio">
           Grátis e aberto. O pedágio é seguir o{" "}
-          <a href="https://x.com/mongarde_" target="_blank" rel="noreferrer">
-            @mongarde_
+          <a href="https://x.com/mongarde" target="_blank" rel="noreferrer">
+            @mongarde
           </a>{" "}
           no X.
         </p>

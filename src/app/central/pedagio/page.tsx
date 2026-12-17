@@ -4,7 +4,7 @@ import { Policial } from "@/components/central/projeto-aberto/policial";
 export const metadata = { title: "Pedágio" };
 
 const ITENS: ItemPedagio[] = [
-  { id: "x", titulo: "Seguir o @mongarde_ no X", texto: "É onde saem as próximas ferramentas e as skills novas.", acao: "Seguir", link: "https://x.com/mongarde_" },
+  { id: "x", titulo: "Seguir o @mongarde no X", texto: "É onde saem as próximas ferramentas e as skills novas.", acao: "Seguir", link: "https://x.com/mongarde" },
   { id: "mvd", titulo: "Pôr o seu projeto no ranking", texto: "Cadastre o que você está construindo no mamaevireidev.com.br.", acao: "Cadastrar", link: "https://mamaevireidev.com.br" },
   {
     id: "clara",
