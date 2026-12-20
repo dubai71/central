@@ -16,6 +16,7 @@ import { codificarTicket, decodificarTicket, dispararChefe } from "@/lib/central
 import { entregaView, listarEntregas, obterEntrega } from "@/lib/central/entregas";
 import { lerMes, listarExecucoes, totaisDoMes } from "@/lib/central/execucoes-painel";
 import { centralLiberada, podeGerarChefes } from "@/lib/central/liberacao";
+import { versaoLocal } from "@/lib/atualizacoes";
 import { marcarPasso } from "@/lib/config";
 import { obterFicha, salvarFicha, type DadosFichaNegocio } from "@/lib/negocio/ficha";
 import { prisma } from "@/lib/prisma";
@@ -132,7 +133,7 @@ const DECISAO: Record<string, "APROVADA" | "PASSADA" | "AJUSTAR"> = {
 export const ACOES_CONTA: AcaoConta[] = [
   {
     nome: "ler_conta",
-    descricao: "Nome da conta, nome e escopos desta chave e a lista de ações que ela alcança. Comece por aqui.",
+    descricao: "Nome da conta, versão da Central, nome e escopos desta chave e a lista de ações que ela alcança. Comece por aqui.",
     escopo: "livre",
     metodo: "GET",
     caminho: "/",
@@ -144,6 +145,7 @@ export const ACOES_CONTA: AcaoConta[] = [
       });
       return {
         conta: conta?.fichaNegocio?.nomeNegocio || conta?.nome || null,
+        versao: versaoLocal(),
         chave: { nome: chave.nome, escopos: escoposDe(chave) },
         acoes: ACOES_CONTA.filter((a) => podeUsar(chave, a)).map((a) => ({
           nome: a.nome,

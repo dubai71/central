@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 import { configAtualizacoes, salvarAtualizacoes } from "@/lib/config";
 import { db } from "@/lib/db";
 
+import pacote from "../../package.json";
+
 /**
  * Tela Atualizações: tudo vem do GitHub público, sem token e sem servidor
  * de ninguém no meio.
@@ -40,11 +42,11 @@ export type Projeto = { nome: string; descricao: string | null; url: string; est
 const execFileAsync = promisify(execFile);
 
 export function versaoLocal(): string {
-  try {
-    return JSON.parse(readFileSync(path.join(/* turbopackIgnore: true */ process.cwd(), "package.json"), "utf8")).version ?? "0.0.0";
-  } catch {
-    return "0.0.0";
-  }
+  // Versão embutida no build (import estático do package.json). Ler o arquivo
+  // em runtime via process.cwd() falha na Vercel, onde o package.json não
+  // está no cwd da função: caía para "0.0.0" e a tela Atualizações mandava
+  // sincronizar o fork de novo mesmo já estando na versão nova.
+  return typeof pacote.version === "string" && pacote.version ? pacote.version : "0.0.0";
 }
 
 /** 1 se a > b, -1 se a < b, 0 se iguais ("1.10.0" > "1.9.2"). */
