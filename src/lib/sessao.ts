@@ -11,21 +11,36 @@ import { db } from "@/lib/db";
 const COOKIE = "central_sessao";
 const DURACAO_S = 60 * 60 * 24 * 30;
 
+/**
+ * Atributos do cookie de sessão.
+ * Produção HTTPS: SameSite=None + Secure + Partitioned (CHIPS), para o login
+ * segurar quando a Central abre embutida num iframe de outro site (ex.: o
+ * Space do Muse). Partitioned limita o cookie à partição do site de topo
+ * onde ele nasceu, então ele não vaza para embeds de terceiros.
+ * Dev local http: lax sem secure, senão o navegador descarta o cookie.
+ */
+function atributosCookie() {
+  const producaoHttps =
+    process.env.NODE_ENV === "production" && !process.env.APP_URL?.startsWith("http://");
+  return producaoHttps
+    ? { httpOnly: true, sameSite: "none" as const, secure: true, partitioned: true, path: "/" }
+    : { httpOnly: true, sameSite: "lax" as const, secure: false, path: "/" };
+}
+
 /** Cookie: id.versao.expira.assinatura (HMAC com o segredo do sistema). */
 export async function abrirSessao(usuarioId: string, versao: number) {
   const expira = Math.floor(Date.now() / 1000) + DURACAO_S;
   const corpo = `${usuarioId}.${versao}.${expira}`;
   (await cookies()).set(COOKIE, `${corpo}.${await assinar(corpo)}`, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production" && !process.env.APP_URL?.startsWith("http://"),
-    path: "/",
+    ...atributosCookie(),
     maxAge: DURACAO_S,
   });
 }
 
 export async function fecharSessao() {
-  (await cookies()).delete(COOKIE);
+  // Mesmos atributos da criação: sem isso o navegador não apaga o cookie
+  // particionado e o logout não pega dentro do embed.
+  (await cookies()).delete({ name: COOKIE, ...atributosCookie() });
 }
 
 export const usuarioAtual = cache(async () => {
