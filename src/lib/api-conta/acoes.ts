@@ -15,11 +15,12 @@ import { DEPARTAMENTOS_CENTRAL, departamentoPorSlug } from "@/lib/central/depart
 import { codificarTicket, decodificarTicket, dispararChefe } from "@/lib/central/disparar";
 import { entregaView, listarEntregas, obterEntrega } from "@/lib/central/entregas";
 import { lerMes, listarExecucoes, totaisDoMes } from "@/lib/central/execucoes-painel";
-import { centralLiberada, podeGerarChefes } from "@/lib/central/liberacao";
+import { centralLiberada } from "@/lib/central/liberacao";
 import { versaoLocal } from "@/lib/atualizacoes";
 import { marcarPasso } from "@/lib/config";
 import { obterFicha, salvarFicha, type DadosFichaNegocio } from "@/lib/negocio/ficha";
 import { prisma } from "@/lib/prisma";
+import { entregarPedidoAgente, listarPedidosAgente, temChaveIA } from "@/lib/central/pedidos-agente";
 
 import { escoposDe, type EscopoConta } from "./escopos";
 import { envioAgenteSchema, gravarDoAgente } from "@/lib/redes/visao";
@@ -118,12 +119,6 @@ async function exigirLiberada(accountId: string) {
     throw new ErroConta(402, "plano_necessario", "Escolha um plano para continuar: o teste da conta acabou.");
 }
 
-async function exigirGeracao(accountId: string) {
-  await exigirLiberada(accountId);
-  if (!(await podeGerarChefes(accountId, { liberado: true })))
-    throw new ErroConta(409, "sem_chave_ia", "Conecte a chave de IA da conta em Conexões antes de pedir aos chefes.");
-}
-
 const DECISAO: Record<string, "APROVADA" | "PASSADA" | "AJUSTAR"> = {
   aprovar: "APROVADA",
   passar: "PASSADA",
@@ -171,7 +166,7 @@ export const ACOES_CONTA: AcaoConta[] = [
   {
     nome: "decidir",
     descricao:
-      "Responde uma decisão pendente pelo id: aprovar (o chefe produz a peça final), passar, ou ajustar com o que mudar (o chefe refaz; usa a chave de IA).",
+      "Responde uma decisão pendente pelo id: aprovar (produz a peça final), passar, ou ajustar com o que mudar. Sem chave de IA, aprovar/ajustar viram pedido ao agente externo.",
     escopo: "decisoes",
     metodo: "POST",
     caminho: "/decisoes/{id}",
@@ -185,11 +180,11 @@ export const ACOES_CONTA: AcaoConta[] = [
       const ajuste = String(a.ajuste ?? "").trim();
       if (escolha === "AJUSTAR" && ajuste.length < 3)
         throw new ErroConta(400, "parametros_invalidos", "ajuste: conte o que mudar.");
-      if (escolha === "AJUSTAR") await exigirGeracao(accountId);
-      else await exigirLiberada(accountId);
+      // Ajustar/aprovar sem chave de IA vira pedido ao agente (decidir.ts).
+      await exigirLiberada(accountId);
       const r = await decidirExecucao(accountId, String(a.id), escolha, ajuste);
       if (!r.decidida) throw new ErroConta(404, "nao_encontrada", "Essa decisão não está pendente nesta conta.");
-      return { ok: true, decisao: a.decisao, producao: r.producao ?? null, destino: r.destino?.rotulo ?? null };
+      return { ok: true, decisao: a.decisao, producao: r.producao ?? null, destino: r.destino?.rotulo ?? null, mensagem: r.mensagem ?? null };
     },
   },
   {
@@ -319,7 +314,7 @@ export const ACOES_CONTA: AcaoConta[] = [
   {
     nome: "pedir_ao_chefe",
     descricao:
-      "Pede trabalho ao chefe de um departamento (redes, vendas, estrategia) ou uma nova leitura (presenca, operacao). Roda em segundo plano com a chave de IA da conta; devolve o ticket para status_pedido.",
+      "Pede trabalho ao chefe de um departamento (redes, vendas, estrategia) ou uma nova leitura (presenca, operacao). Com chave de IA roda o chefe interno; sem chave, registra pedido ao agente externo (listar_pedidos_agente). Devolve o ticket para status_pedido.",
     escopo: "pedidos",
     metodo: "POST",
     caminho: "/pedidos",
@@ -329,13 +324,44 @@ export const ACOES_CONTA: AcaoConta[] = [
       pedido: z.string().max(2000).optional(),
     }),
     async executar({ accountId }, a) {
-      await exigirGeracao(accountId);
+      await exigirLiberada(accountId);
       const dep = departamentoPorSlug(String(a.departamento))!;
       const texto = String(a.pedido ?? "").trim();
       if (!dep.leitura && texto.length < 3)
         throw new ErroConta(400, "parametros_invalidos", "pedido: escreva o que você precisa.");
       const ticket = await dispararChefe(accountId, dep.chefe, texto);
-      return { ticket: codificarTicket(ticket), chefe: dep.chefe };
+      return { ticket: codificarTicket(ticket), chefe: dep.chefe, agente: !(await temChaveIA(accountId)) };
+    },
+  },
+  {
+    nome: "listar_pedidos_agente",
+    descricao:
+      "Pedidos pendentes ao agente externo (cliques nos chefes sem chave de IA): departamento, chefe, tipo, pedido e o contexto completo (ficha, números, redes e o extra do clique) para executar sem abrir o painel. Entregue com entregar_pedido.",
+    escopo: "entregas",
+    metodo: "GET",
+    caminho: "/pedidos-agente",
+    entrada: z.object({ limite: z.coerce.number().int().min(1).max(50).optional() }),
+    async executar({ accountId }, a) {
+      const pedidos = await listarPedidosAgente(accountId, (a.limite as number | undefined) ?? 20);
+      return { total: pedidos.length, pedidos };
+    },
+  },
+  {
+    nome: "entregar_pedido",
+    descricao:
+      "Entrega um pedido pendente feito: cria a decisão pendente vinculada em Decisões para o dono aprovar ou passar, e marca o pedido concluído. O agente não aprova a própria entrega.",
+    escopo: "entregas",
+    metodo: "POST",
+    caminho: "/pedidos-agente/{id}/entregar",
+    entrada: z.object({
+      id: z.string().min(1).max(64),
+      titulo: z.string().trim().min(1).max(120),
+      conteudo: z.string().trim().min(1).max(20000),
+    }),
+    async executar({ accountId, chave }, a) {
+      const r = await entregarPedidoAgente(accountId, chave.nome, String(a.id), String(a.titulo), String(a.conteudo));
+      if (!r) throw new ErroConta(404, "nao_encontrada", "Esse pedido não está pendente nesta conta.");
+      return { ok: true, ...r, decisao: "PENDENTE" };
     },
   },
   {

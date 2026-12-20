@@ -32,6 +32,7 @@ import {
 import { FilaCheia, filaCentral } from "@/lib/central/fila";
 import { destravarPresos, PRAZO_FILA_MS, PRAZO_TRABALHO_MS, TIMEOUT_PRODUCAO_MS } from "@/lib/central/producao-trabalho";
 import { emSegundoPlano } from "@/lib/central/segundo-plano";
+import { registrarPedidoAgente, temChaveIA } from "@/lib/central/pedidos-agente";
 
 const MAX_TOKENS_PRODUCAO = 6000;
 
@@ -193,6 +194,21 @@ export function naFila() {
     producaoEtapa: null,
     producaoInicio: new Date(),
     producaoPrazo: new Date(Date.now() + PRAZO_FILA_MS + PRAZO_TRABALHO_MS),
+  } as const;
+}
+
+/**
+ * Sem chave de IA a peça espera o agente externo (MCP): prazo longo para o
+ * destravarPresos não transformar a espera em erro. Quem entrega é o
+ * entregar_pedido, que preenche a peça pelo entregaId do contexto.
+ */
+function aguardandoAgente() {
+  return {
+    status: "NA_FILA",
+    erro: null,
+    producaoEtapa: null,
+    producaoInicio: new Date(),
+    producaoPrazo: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
   } as const;
 }
 
@@ -400,6 +416,7 @@ export type NovaPeca = {
 
 /** Cria a peça já em "Em revisão" e põe o trabalho de produção na fila. */
 export async function criarPecaNova(accountId: string, n: NovaPeca): Promise<{ id: string }> {
+  const semChave = !(await temChaveIA(accountId));
   const tema = n.tema.trim();
   const titulo = (tema || n.baseTitulo || ROTULO_TIPO[n.tipo]).replace(/\s+/g, " ").slice(0, 160);
   const entrega = await prisma.entregaChefe.create({
@@ -418,22 +435,67 @@ export async function criarPecaNova(accountId: string, n: NovaPeca): Promise<{ i
       conteudo: {
         pedido: { tema: tema || n.baseTitulo || "", slides: n.slides ?? null, base: n.base?.slice(0, 8000) ?? null },
       } as Prisma.InputJsonValue,
-      ...naFila(),
+      ...(semChave ? aguardandoAgente() : naFila()),
     },
     select: { id: true },
   });
-  agendar(accountId, entrega.id);
+  if (semChave) {
+    await registrarPedidoAgente({
+      accountId,
+      departamento: "REDES",
+      chefe: "Editora Pauta",
+      tipo: "producao",
+      pedido: `Produza a peça nova (${ROTULO_TIPO[n.tipo]} para ${n.rede}${n.slides ? `, ${n.slides} slides` : ""}): ${tema || n.baseTitulo || "a partir da pauta escolhida"}. Entregue o texto final pronto para revisar no Estúdio.`,
+      contextoExtra: {
+        entregaId: entrega.id,
+        tipo: n.tipo,
+        rede: n.rede,
+        tema,
+        slides: n.slides ?? null,
+        baseTitulo: n.baseTitulo ?? null,
+        base: n.base?.slice(0, 12000) ?? null,
+      },
+    });
+  } else {
+    agendar(accountId, entrega.id);
+  }
   return entrega;
 }
 
 /** "Tentar de novo" numa entrega com erro. */
 export async function reproduzirEntrega(accountId: string, entregaId: string): Promise<boolean> {
   await destravarPresos(accountId);
+  const semChave = !(await temChaveIA(accountId));
+  const entrega = semChave
+    ? await prisma.entregaChefe.findFirst({
+        where: { id: entregaId, accountId, status: { in: ["ERRO", "PRONTA"] } },
+        select: { id: true, departamento: true, chefe: true, tipo: true, rede: true, titulo: true, texto: true, conteudo: true, erro: true },
+      })
+    : null;
   const { count } = await prisma.entregaChefe.updateMany({
     where: { id: entregaId, accountId, status: { in: ["ERRO", "PRONTA"] } },
-    data: { ...naFila(), execucaoId: null },
+    data: { ...(semChave ? aguardandoAgente() : naFila()), execucaoId: null },
   });
   if (!count) return false;
-  agendar(accountId, entregaId);
+  if (semChave && entrega) {
+    await registrarPedidoAgente({
+      accountId,
+      departamento: entrega.departamento,
+      chefe: entrega.chefe,
+      tipo: "producao",
+      pedido: `Produza de novo a peça "${entrega.titulo}" (${entrega.tipo}${entrega.rede ? ` para ${entrega.rede}` : ""}), pronta para revisar no Estúdio.`,
+      contextoExtra: {
+        entregaId: entrega.id,
+        tipo: entrega.tipo,
+        rede: entrega.rede,
+        titulo: entrega.titulo,
+        textoAtual: entrega.texto?.slice(0, 12000) ?? null,
+        conteudoAtual: entrega.conteudo ?? null,
+        erroAnterior: entrega.erro,
+      },
+    });
+  } else {
+    agendar(accountId, entregaId);
+  }
   return true;
 }

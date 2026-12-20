@@ -122,6 +122,7 @@ export function PedirChefe({ slug, chefe, leitura, ticketInicial, exemplo, embut
   }
 
   const preparando = status?.estado === "preparando";
+  const aguardandoAgente = status?.estado === "aguardando_agente" ? status : null;
   const pronto = status?.estado === "concluida" ? status : null;
 
   return (
@@ -146,7 +147,17 @@ export function PedirChefe({ slug, chefe, leitura, ticketInicial, exemplo, embut
         </div>
       )}
 
-      {preparando ? (
+      {aguardandoAgente ? (
+        <div className="cx-trabalhando" role="status">
+          <span className="cx-trabalhando-marca" aria-hidden="true">
+            <RetratoChefe nome={chefe} tamanho={64} />
+          </span>
+          <div>
+            <p className="cx-trabalhando-titulo">Pedido enviado ao seu agente</p>
+            <p className="cx-dica">{aguardandoAgente.mensagem}</p>
+          </div>
+        </div>
+      ) : preparando ? (
         <div className="cx-trabalhando" role="status">
           <span className="cx-trabalhando-marca" aria-hidden="true">
             <RetratoChefe nome={chefe} tamanho={64} />

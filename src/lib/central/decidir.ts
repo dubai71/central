@@ -15,6 +15,7 @@ import { TIPOS_CARROSSEL, TIPOS_VIDEO } from "@/lib/central/estudio/tipos";
 import type { Departamento } from "@/generated/prisma/client";
 import { agendarProducao } from "@/lib/central/producao";
 import { prisma } from "@/lib/prisma";
+import { MENSAGEM_PEDIDO_AGENTE, registrarPedidoAgente, temChaveIA } from "@/lib/central/pedidos-agente";
 
 export const decisaoSchema = z.enum(["APROVADA", "PASSADA", "AJUSTAR"]);
 export type Escolha = z.infer<typeof decisaoSchema>;
@@ -27,6 +28,8 @@ export type ResultadoDecisao = {
   destino?: { rotulo: string; href: string };
   /** false: já tinha sido decidida (outra aba) ou não é desta conta. */
   decidida?: boolean;
+  /** Sem chave de IA: o próximo passo virou pedido ao agente externo. */
+  mensagem?: string;
 };
 
 function destinoDa(e: { id: string; tipo: TipoEntrega; departamento: Departamento }): { rotulo: string; href: string } {
@@ -53,6 +56,8 @@ export async function decidirExecucao(
     select: {
       id: true,
       chefe: true,
+      departamento: true,
+      titulo: true,
       saida: true,
       filhas: { where: { tipo: "REVISOR", status: "CONCLUIDA" }, select: { saida: true }, take: 1 },
     },
@@ -65,6 +70,21 @@ export async function decidirExecucao(
   });
 
   if (count > 0 && escolha === "APROVADA") {
+    // Sem chave de IA: quem produz a peça final é o agente externo. Nada de
+    // fingir produção interna nem falhar em silêncio.
+    if (!(await temChaveIA(accountId))) {
+      const aprovado = exec.filhas[0]?.saida || exec.saida || "";
+      await registrarPedidoAgente({
+        accountId,
+        departamento: exec.departamento,
+        chefe: exec.chefe,
+        tipo: "producao",
+        pedido: `Produza a peça final do trabalho aprovado${exec.titulo ? ` "${exec.titulo}"` : ""}, pronta para usar/publicar.`,
+        execucaoPaiId: exec.id,
+        contextoExtra: { trabalhoAprovado: aprovado.slice(0, 16000), execucaoAprovadaId: exec.id },
+      });
+      return { erro: null, decidida: true, mensagem: `Aprovado. ${MENSAGEM_PEDIDO_AGENTE}` };
+    }
     // Aprovou: o chefe produz a peça final, que cai em Entregas do departamento.
     try {
       const e = await agendarProducao(accountId, exec.id);
@@ -83,7 +103,7 @@ export async function decidirExecucao(
     return { erro: null, decidida: true };
   }
 
-  if (count > 0 && escolha === "AJUSTAR" && chefeAtendePedido(exec.chefe)) {
+  if (count > 0 && escolha === "AJUSTAR") {
     const anterior = exec.filhas[0]?.saida || exec.saida || "";
     const pedido = [
       `Ajuste o trabalho anterior. O que mudar: ${textoAjuste}`,
@@ -91,7 +111,26 @@ export async function decidirExecucao(
       "Trabalho anterior:",
       anterior.slice(0, 6000),
     ].join("\n");
-    await dispararChefe(accountId, exec.chefe, pedido, exec.id);
+    // Chefes de leitura/Norte não recebem pedido livre interno; sem chave,
+    // dispararChefe já registra o pedido ao agente. Nos dois casos o ajuste
+    // não some: ou o chefe refaz, ou o agente externo recebe o pedido.
+    if (chefeAtendePedido(exec.chefe) || !(await temChaveIA(accountId))) {
+      if (chefeAtendePedido(exec.chefe)) {
+        await dispararChefe(accountId, exec.chefe, pedido, exec.id);
+      } else {
+        await registrarPedidoAgente({
+          accountId,
+          departamento: exec.departamento,
+          chefe: exec.chefe,
+          tipo: "ajuste",
+          pedido,
+          execucaoPaiId: exec.id,
+          contextoExtra: { ajuste: textoAjuste, trabalhoAnterior: anterior.slice(0, 12000) },
+        });
+      }
+      if (!(await temChaveIA(accountId)))
+        return { erro: null, decidida: true, mensagem: MENSAGEM_PEDIDO_AGENTE };
+    }
   }
   return { erro: null, decidida: count > 0 };
 }

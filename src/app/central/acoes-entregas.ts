@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma/client";
 
-import { contaCentral, contaCentralGeracao, contaCentralLeitura } from "@/app/central/_lib/sessao";
+import { contaCentral, contaCentralLeitura } from "@/app/central/_lib/sessao";
 import { mensagemParaDono } from "@/lib/chefes/chamar-modelo";
 import { IDS_FONTE, type IdFonte } from "@/lib/central/carrossel";
 import { reproduzirEntrega } from "@/lib/central/producao";
@@ -20,7 +20,7 @@ import { saveUploadedImage } from "@/lib/uploads";
 export async function reproduzirEntregaAcao(entregaId: string): Promise<{ erro: string | null }> {
   let accountId: string;
   try {
-    ({ accountId } = await contaCentralGeracao());
+    ({ accountId } = await contaCentral());
   } catch (e) {
     return { erro: mensagemParaDono(e, "Sem acesso agora.") };
   }

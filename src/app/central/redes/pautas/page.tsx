@@ -12,7 +12,6 @@ import { trabalhosDaRede } from "@/lib/central/redes-dados";
 import { redesConectadas } from "@/lib/redes/contas";
 
 import { contexto } from "../../_lib/painel";
-import { podeGerarNaCentral } from "../../_lib/sessao";
 import { filtroDaBusca, secaoCom, type BuscaEstudio } from "../_comum";
 
 /** Estúdio › Pautas: o que gerar em cada rede e o que espera o seu sim. */
@@ -23,10 +22,9 @@ export default async function PaginaPautas({ searchParams }: { searchParams: Bus
   const conta = c.accountId;
   const areas = filtro ? [areaPorSlug(filtro.slug)!] : [...AREAS_REDES];
 
-  const [listas, conectadas, podeGerar, pecas, pautas] = await Promise.all([
+  const [listas, conectadas, pecas, pautas] = await Promise.all([
     conta ? Promise.all(areas.map((a) => trabalhosDaRede(conta, a))) : Promise.resolve([]),
     conta ? redesConectadas(conta) : Promise.resolve(new Set<string>()),
-    conta ? podeGerarNaCentral(conta) : Promise.resolve(false),
     conta ? listarPecas(conta, { tipos: TIPOS_PAUTA, rede: filtro?.rede }) : Promise.resolve([]),
     conta ? pautasBase(conta) : Promise.resolve([]),
   ]);
@@ -42,11 +40,11 @@ export default async function PaginaPautas({ searchParams }: { searchParams: Bus
         subtitulo={filtro ? `O que a Editora Pauta cria para o seu ${filtro.nome}, com um clique.` : "Escolha uma rede no filtro para ver os botões dela."}
         chip={<ChipChefe nome="Editora Pauta" />}
       >
-        <NovaPeca secao="pautas" redeInicial={filtro?.rede} pautas={pautas} ativo={!!conta && podeGerar} />
+        <NovaPeca secao="pautas" redeInicial={filtro?.rede} pautas={pautas} ativo={!!conta} />
       </CabecaPagina>
       <div className="cx-area">
         {filtro ? (
-          <BotoesArea area={areas[0]} conectadas={[...conectadas]} ativo={!!conta && podeGerar} />
+          <BotoesArea area={areas[0]} conectadas={[...conectadas]} ativo={!!conta} />
         ) : (
           <PedirChefe
             key={ticket ?? "sem-ticket"}

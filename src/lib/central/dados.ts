@@ -21,6 +21,7 @@ import { hrefDaPeca } from "@/lib/central/estudio/secoes";
 import { cadeiaDaEntrada, proximaDaExecucao } from "@/lib/chefes/cardapio";
 import { nomeDaAcao, semIdDeSkill } from "@/lib/central/nome-acao";
 import { prisma } from "@/lib/prisma";
+import { ACAO_PEDIDO_AGENTE, MENSAGEM_PEDIDO_AGENTE } from "@/lib/central/pedidos-agente";
 
 const DIA_MS = 86_400_000;
 /** Chefes que leem números → a ação registrada na entrada. */
@@ -590,6 +591,8 @@ export type Ticket =
 
 export type StatusPedido =
   | { estado: "preparando" }
+  /** Sem chave de IA: o pedido está na fila do agente externo (MCP). */
+  | { estado: "aguardando_agente"; mensagem: string }
   /** `texto`/`execucaoId`: o trabalho pronto (pedido livre); leitura volta sem texto. */
   | { estado: "concluida"; texto?: string; execucaoId?: string }
   | { estado: "pergunta"; pergunta: string }
@@ -629,9 +632,13 @@ export async function statusPedido(accountId: string, ticket: Ticket): Promise<S
 
   const chefe = await prisma.execucaoSkill.findFirst({
     where: { id: ticket.execucaoId, accountId, tipo: "CHEFE" },
-    select: { status: true, saida: true, criadaEm: true, erro: true },
+    select: { status: true, saida: true, criadaEm: true, erro: true, acao: true },
   });
   if (!chefe) return { estado: "falhou" };
+  // Pedido ao agente externo: aguardando não é falha, mesmo passando do
+  // limite dos chefes internos. Quando ele entrega, a filha SKILL conclui.
+  if (chefe.acao === ACAO_PEDIDO_AGENTE && chefe.status === "NA_FILA")
+    return { estado: "aguardando_agente", mensagem: MENSAGEM_PEDIDO_AGENTE };
   if (chefe.status === "ERRO" || chefe.status === "RECUSADA" || parado(chefe)) return falhou(chefe.erro);
   if (chefe.status !== "CONCLUIDA") return { estado: "preparando" };
 

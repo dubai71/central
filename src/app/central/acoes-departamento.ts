@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 
-import { contaCentralGeracao, contaCentralLeitura } from "@/app/central/_lib/sessao";
+import { contaCentral, contaCentralLeitura } from "@/app/central/_lib/sessao";
 import { mensagemParaDono } from "@/lib/chefes/chamar-modelo";
 import { statusPedido, type StatusPedido, type Ticket } from "@/lib/central/dados";
 import { departamentoPorSlug } from "@/lib/central/departamentos";
@@ -30,7 +30,7 @@ export async function pedirAoChefeAcao(
 ): Promise<{ ticket: Ticket | null; erro: string | null }> {
   let accountId: string;
   try {
-    ({ accountId } = await contaCentralGeracao());
+    ({ accountId } = await contaCentral());
   } catch (e) {
     return { ticket: null, erro: mensagemParaDono(e, "Sem acesso agora.") };
   }
@@ -74,7 +74,7 @@ export async function gerarNaAreaAcao(
 ): Promise<{ ticket: Ticket | null; erro: string | null }> {
   let accountId: string;
   try {
-    ({ accountId } = await contaCentralGeracao());
+    ({ accountId } = await contaCentral());
   } catch (e) {
     return { ticket: null, erro: mensagemParaDono(e, "Sem acesso agora.") };
   }
@@ -101,7 +101,7 @@ export async function gerarDoCardapioAcao(
 ): Promise<{ ticket: Ticket | null; erro: string | null }> {
   let accountId: string;
   try {
-    ({ accountId } = await contaCentralGeracao());
+    ({ accountId } = await contaCentral());
   } catch (e) {
     return { ticket: null, erro: mensagemParaDono(e, "Sem acesso agora.") };
   }
@@ -125,7 +125,7 @@ export async function gerarDoCardapioAcao(
 export async function continuarTrabalhoAcao(execucaoId: string): Promise<{ href: string | null; erro: string | null }> {
   let accountId: string;
   try {
-    ({ accountId } = await contaCentralGeracao());
+    ({ accountId } = await contaCentral());
   } catch (e) {
     return { href: null, erro: mensagemParaDono(e, "Sem acesso agora.") };
   }

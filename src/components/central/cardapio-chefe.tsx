@@ -89,7 +89,7 @@ const ICONE_ACAO: Record<string, LucideIcon> = {
   plano: Compass,
 };
 
-type Estado = { fase: "gerando" } | { fase: "pronto" } | { fase: "erro"; mensagem: string };
+type Estado = { fase: "gerando" } | { fase: "pronto" } | { fase: "agente"; mensagem: string } | { fase: "erro"; mensagem: string };
 
 export function CardapioChefe({ chefe, ativo }: { chefe: string; ativo: boolean }) {
   const router = useRouter();
@@ -116,6 +116,8 @@ export function CardapioChefe({ chefe, ativo }: { chefe: string; ativo: boolean 
       if (s.estado === "concluida") {
         setEstados((e) => ({ ...e, [id]: { fase: "pronto" } }));
         router.refresh();
+      } else if (s.estado === "aguardando_agente") {
+        setEstados((e) => ({ ...e, [id]: { fase: "agente", mensagem: s.mensagem } }));
       } else {
         const mensagem = s.estado === "falhou" ? (s.mensagem ?? "Não deu certo desta vez.") : "Não deu certo desta vez.";
         setEstados((e) => ({ ...e, [id]: { fase: "erro", mensagem } }));
@@ -182,7 +184,11 @@ export function CardapioChefe({ chefe, ativo }: { chefe: string; ativo: boolean 
                         />
                       </label>
                     ) : null}
-                    {e?.fase === "erro" ? (
+                    {e?.fase === "agente" ? (
+                      <p className="cx-aviso cx-aviso--ok" role="status">
+                        {e.mensagem}
+                      </p>
+                    ) : e?.fase === "erro" ? (
                       <p className="cx-aviso cx-aviso--erro" role="status">
                         {e.mensagem}
                       </p>

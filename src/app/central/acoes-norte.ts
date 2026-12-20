@@ -7,20 +7,33 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { contaCentral, contaCentralGeracao } from "@/app/central/_lib/sessao";
+import { contaCentral } from "@/app/central/_lib/sessao";
 import { mensagemParaDono } from "@/lib/chefes/chamar-modelo";
 import { departamentoPorChefe } from "@/lib/central/departamentos";
 import { chefeAtendePedido, codificarTicket, dispararChefe } from "@/lib/central/disparar";
 import { acaoDaSemana, type AcaoDaSemana } from "@/lib/chefes/norte";
 import { acoesDaSemana, inicioDaSemana, MAX_ACOES_SEMANA } from "@/lib/central/dados";
 import { prisma } from "@/lib/prisma";
+import { MENSAGEM_PEDIDO_AGENTE, registrarPedidoAgente, temChaveIA } from "@/lib/central/pedidos-agente";
 
-export async function gerarAcaoDaSemanaAcao(): Promise<{ erro: string | null }> {
+export async function gerarAcaoDaSemanaAcao(): Promise<{ erro: string | null; aviso?: string }> {
   let accountId: string;
   try {
-    ({ accountId } = await contaCentralGeracao());
+    ({ accountId } = await contaCentral());
   } catch (e) {
     return { erro: mensagemParaDono(e, "Sem acesso agora.") };
+  }
+  // Sem chave de IA: o Norte é o agente externo; o pedido cai na fila dele.
+  if (!(await temChaveIA(accountId))) {
+    await registrarPedidoAgente({
+      accountId,
+      departamento: "ESTRATEGIA",
+      chefe: "Norte",
+      tipo: "norte",
+      pedido:
+        "Gere a ação da semana do Norte: uma ação só, a mais importante da semana para este negócio, com o porquê e qual chefe executa (Editora Pauta, Negociador Trato, Conselho, Gerente Rotina ou Inspetor Rastro).",
+    });
+    return { erro: null, aviso: MENSAGEM_PEDIDO_AGENTE };
   }
   const semana = await acoesDaSemana(accountId);
   if (semana.length >= MAX_ACOES_SEMANA) return { erro: `A semana já tem ${MAX_ACOES_SEMANA} ações.` };
@@ -52,8 +65,8 @@ export async function decidirNorteAcao(execucaoId: string, escolha: string): Pro
   const opcao = escolhaNorteSchema.parse(escolha);
   let accountId: string;
   try {
-    // "A equipe faz" chama o modelo: precisa da chave de IA.
-    ({ accountId } = opcao === "equipe" ? await contaCentralGeracao() : await contaCentral());
+    // "A equipe faz" sem chave vira pedido ao agente externo (disparar.ts).
+    ({ accountId } = await contaCentral());
   } catch (e) {
     return { erro: mensagemParaDono(e, "Sem acesso agora.") };
   }

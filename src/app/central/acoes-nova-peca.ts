@@ -8,7 +8,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { contaCentralGeracao } from "@/app/central/_lib/sessao";
+import { contaCentral } from "@/app/central/_lib/sessao";
 import { mensagemParaDono } from "@/lib/chefes/chamar-modelo";
 import { CONFIG_NOVA, SLIDES_MAX, SLIDES_MIN } from "@/lib/central/estudio/nova-peca";
 import { criarPecaNova } from "@/lib/central/producao";
@@ -26,7 +26,7 @@ const schema = z.object({
 export async function novaPecaAcao(dados: unknown): Promise<{ id: string | null; erro: string | null }> {
   let accountId: string;
   try {
-    ({ accountId } = await contaCentralGeracao());
+    ({ accountId } = await contaCentral());
   } catch (e) {
     return { id: null, erro: mensagemParaDono(e, "Sem acesso agora.") };
   }

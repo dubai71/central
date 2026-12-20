@@ -10,7 +10,6 @@ import { listarPecas, pautasBase } from "@/lib/central/estudio/pecas";
 import { TIPOS_CARROSSEL } from "@/lib/central/estudio/tipos";
 
 import { contexto } from "../../_lib/painel";
-import { podeGerarNaCentral } from "../../_lib/sessao";
 import { filtroDaBusca, secaoCom, type BuscaEstudio } from "../_comum";
 
 /** Estúdio › Carrosséis. Estrutura dominante: a grade de capas. */
@@ -18,13 +17,12 @@ export default async function PaginaCarrosseis({ searchParams }: { searchParams:
   const c = await contexto();
   if (!c) return null;
   const { filtro } = await filtroDaBusca(searchParams, "/central/redes/carrosseis");
-  const [pecas, pautas, podeGerar] = c.accountId
+  const [pecas, pautas] = c.accountId
     ? await Promise.all([
         listarPecas(c.accountId, { tipos: TIPOS_CARROSSEL, rede: filtro?.rede }),
         pautasBase(c.accountId),
-        podeGerarNaCentral(c.accountId),
       ])
-    : [[], [], false];
+    : [[], []];
   return (
     <>
       <CabecaPagina
@@ -37,7 +35,7 @@ export default async function PaginaCarrosseis({ searchParams }: { searchParams:
         }
         chip={<ChipChefe nome="Editora Pauta" />}
       >
-        <NovaPeca secao="carrosseis" redeInicial={filtro?.rede} pautas={pautas} ativo={podeGerar} />
+        <NovaPeca secao="carrosseis" redeInicial={filtro?.rede} pautas={pautas} ativo={!!c.accountId} />
       </CabecaPagina>
       <BibliotecaPecas
         pecas={pecas}

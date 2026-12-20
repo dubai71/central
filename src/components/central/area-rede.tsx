@@ -81,7 +81,7 @@ const ICONE: Record<string, LucideIcon> = {
   fotos: GalleryHorizontalEnd,
 };
 
-type Estado = { fase: "gerando"; ticket: Ticket } | { fase: "pronto" } | { fase: "erro"; mensagem: string };
+type Estado = { fase: "gerando"; ticket: Ticket } | { fase: "pronto" } | { fase: "agente"; mensagem: string } | { fase: "erro"; mensagem: string };
 
 const NOME_REDE: Record<string, string> = { INSTAGRAM: "o Instagram", X: "o X", YOUTUBE: "o YouTube", LINKEDIN: "o LinkedIn" };
 
@@ -118,6 +118,8 @@ export function BotoesArea({
       if (s.estado === "concluida") {
         setEstados((e) => ({ ...e, [id]: { fase: "pronto" } }));
         router.refresh();
+      } else if (s.estado === "aguardando_agente") {
+        setEstados((e) => ({ ...e, [id]: { fase: "agente", mensagem: s.mensagem } }));
       } else {
         const mensagem =
           s.estado === "falhou" ? (s.mensagem ?? "Não deu certo desta vez. Tente de novo.") : "Não deu certo desta vez.";
@@ -162,7 +164,11 @@ export function BotoesArea({
             <div className="cx-area-acao-texto">
               <h3 className="cx-area-acao-titulo">{a.rotulo}</h3>
               <p className="cx-area-acao-sai">{a.sai}</p>
-              {e?.fase === "erro" ? (
+              {e?.fase === "agente" ? (
+                <p className="cx-aviso cx-aviso--ok" role="status">
+                  {e.mensagem}
+                </p>
+              ) : e?.fase === "erro" ? (
                 <p className="cx-aviso cx-aviso--erro" role="status">
                   {e.mensagem}
                 </p>
@@ -237,7 +243,9 @@ export function FilaDaRede({ itens, ativo }: { itens: TrabalhoRede[]; ativo: boo
       }
       setFeitos((f) => ({
         ...f,
-        [id]: decisao === "APROVADA" ? `Aprovado. ${r.producao?.tipo ?? "A peça"} em produção.` : "Passado.",
+        [id]:
+          r.mensagem ??
+          (decisao === "APROVADA" ? `Aprovado. ${r.producao?.tipo ?? "A peça"} em produção.` : "Passado."),
       }));
       router.refresh();
     });

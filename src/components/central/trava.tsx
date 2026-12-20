@@ -10,7 +10,7 @@ export type PlanoTrava = { id: string; nome: string; descricao: string; preco: n
 type Trava = {
   /** Sem trial vigente nem plano pago: vê tudo, botões abrem "Escolha um plano". */
   travado: boolean;
-  /** Plano liberado, mas sem chave de IA conectada: nada que chame o modelo roda. */
+  /** Sem chave de IA: os cliques viram pedidos ao agente externo (MCP). */
   semChave: boolean;
   abrir: () => void;
   /** Para botões que chamam o modelo: abre o aviso certo e devolve true se não pode. */
@@ -28,8 +28,8 @@ const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL
 /**
  * Trava da Central. Sem trial vigente nem plano pago, todo botão de gerar,
  * aprovar ou pedir chama bloquear(): aparece "Escolha um plano para
- * continuar" com os planos do banco. Nada vai ao servidor. Com plano e sem
- * chave de IA do cliente: "Conecte a sua chave de IA".
+ * continuar" com os planos do banco. Nada vai ao servidor. Sem chave de IA,
+ * os cliques viram pedidos ao agente externo conectado via MCP.
  */
 export function TravaChefes({
   travado,
@@ -47,11 +47,12 @@ export function TravaChefes({
   const [aberto, setAberto] = useState(false);
   const [abertoChave, setAbertoChave] = useState(false);
   const abrir = useCallback(() => setAberto(true), []);
+  // Sem chave de IA não bloqueia: o servidor registra o pedido ao agente
+  // externo (MCP) e a tela confirma. Só o plano trava o clique.
   const bloquear = useCallback(() => {
     if (travado) setAberto(true);
-    else if (semChave) setAbertoChave(true);
-    return travado || semChave;
-  }, [travado, semChave]);
+    return travado;
+  }, [travado]);
   const valor = useMemo(() => ({ travado, semChave, abrir, bloquear }), [travado, semChave, abrir, bloquear]);
 
   useEffect(() => {
@@ -87,12 +88,12 @@ export function TravaChefes({
               <span className="cx-so-leitor">Fechar</span>
             </button>
             <h2 id="cx-chave-t" className="cx-trava-titulo">
-              Conecte a sua chave de IA
+              Seu agente trabalha via MCP
             </h2>
             <p className="cx-card-sub">
-              Os chefes daqui trabalham com a sua chave: Anthropic, OpenAI, Google, DeepSeek ou xAI, no modelo que você
-              quiser. Você cola a chave uma vez em Conexões, a Central testa na hora e os chefes começam. Sem chave, o
-              agente conectado via MCP faz o trabalho fora daqui e entrega em Decisões para você aprovar.
+              Sem chave de IA, cada clique nos chefes vira um pedido ao agente conectado via MCP: ele faz o trabalho
+              fora daqui e a entrega cai em Decisões para você aprovar. Se preferir os chefes internos, conecte uma
+              chave (Anthropic, OpenAI, Google, DeepSeek ou xAI) em Conexões.
             </p>
             <Link href="/central/conexoes#chave-ia" className="cx-botao cx-botao--azul" onClick={() => setAbertoChave(false)}>
               Ir para Conexões

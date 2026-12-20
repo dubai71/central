@@ -4,7 +4,7 @@
  * Ações da Central — decisões. accountId SEMPRE de contaCentral() (sessão no
  * servidor); ids vindos do cliente só servem para achar registros DENTRO da conta.
  */
-import { contaCentral, contaCentralGeracao } from "@/app/central/_lib/sessao";
+import { contaCentral } from "@/app/central/_lib/sessao";
 import { decidirExecucao, decisaoSchema, type ResultadoDecisao } from "@/lib/central/decidir";
 import { mensagemParaDono } from "@/lib/chefes/chamar-modelo";
 import { prisma } from "@/lib/prisma";
@@ -21,14 +21,14 @@ export async function decidirAcao(
   if (escolha === "AJUSTAR" && textoAjuste.length < 3) return { erro: "Conte o que mudar." };
   let accountId: string;
   try {
-    // "Quase?" manda o chefe refazer: precisa da chave de IA.
-    ({ accountId } = escolha === "AJUSTAR" ? await contaCentralGeracao() : await contaCentral());
+    // "Quase?" sem chave de IA vira pedido ao agente externo (decidir.ts).
+    ({ accountId } = await contaCentral());
   } catch (e) {
     return { erro: mensagemParaDono(e, "Sem acesso agora.") };
   }
   // Sem revalidatePath: a fila anda no cliente e o contador ("3 de 7") se mantém.
   const r = await decidirExecucao(accountId, execucaoId, escolha, textoAjuste);
-  return { erro: r.erro, producao: r.producao, destino: r.destino };
+  return { erro: r.erro, producao: r.producao, destino: r.destino, mensagem: r.mensagem };
 }
 
 /**

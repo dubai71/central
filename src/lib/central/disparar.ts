@@ -20,6 +20,8 @@ import type { AcaoRede, AreaRede } from "@/lib/central/redes-areas";
 import { FilaCheia, filaCentral } from "@/lib/central/fila";
 import { emSegundoPlano } from "@/lib/central/segundo-plano";
 import { criarExecucao, falharExecucao } from "@/lib/skills/execucoes";
+import { registrarPedidoAgente, temChaveIA } from "@/lib/central/pedidos-agente";
+import { departamentoPorChefe } from "@/lib/central/departamentos";
 
 const CONFIGS: Record<string, ConfigChefe> = {
   [EDITORA_PAUTA.nome]: EDITORA_PAUTA,
@@ -71,6 +73,22 @@ export async function dispararChefe(
   pedido: string,
   execucaoPaiId?: string,
 ): Promise<Ticket> {
+  // Sem chave de IA: o pedido vai para o agente externo (MCP), não para o
+  // modal de conexão. A entrega dele cai em Decisões para o dono aprovar.
+  if (!(await temChaveIA(accountId))) {
+    const dep = departamentoPorChefe(chefe);
+    if (!dep) throw new Error(`Chefe desconhecido: ${chefe}`);
+    const texto = pedido.trim() || `Nova leitura de ${dep.nome}: leia os números e as redes da Central e conte o que mudou, o que está funcionando e os próximos passos.`;
+    const { id } = await registrarPedidoAgente({
+      accountId,
+      departamento: dep.departamento,
+      chefe,
+      tipo: dep.leitura ? "leitura" : "pedido-livre",
+      pedido: texto,
+      execucaoPaiId: execucaoPaiId ?? null,
+    });
+    return { tipo: "chefe", execucaoId: id };
+  }
   const config = CONFIGS[chefe];
   if (config) {
     const exec = await criarExecucao({
@@ -108,6 +126,19 @@ export function pedidoComTexto(pedido: string, texto?: string): string {
 }
 
 export async function dispararSkillDireta(accountId: string, area: AreaRede, acao: AcaoRede, texto?: string): Promise<Ticket> {
+  if (!(await temChaveIA(accountId))) {
+    const { id } = await registrarPedidoAgente({
+      accountId,
+      departamento: EDITORA_PAUTA.departamento,
+      chefe: EDITORA_PAUTA.nome,
+      tipo: "skill",
+      pedido: pedidoComTexto(acao.pedido, texto),
+      repositorio: acao.repositorio,
+      skill: acao.skill,
+      contextoExtra: { rede: area.rede, area: area.slug, acao: `area-${area.slug}-${acao.id}`, rotulo: acao.rotulo, formato: acao.formato ?? null, busca: acao.busca ?? null },
+    });
+    return { tipo: "chefe", execucaoId: id };
+  }
   const exec = await criarExecucao({
     accountId,
     departamento: EDITORA_PAUTA.departamento,
@@ -153,6 +184,24 @@ export async function dispararAcaoCardapio(
 ): Promise<Ticket> {
   const config = configDoChefe(chefe);
   if (!config) throw new Error(`Chefe sem cardápio: ${chefe}`);
+  if (!(await temChaveIA(accountId))) {
+    const { id } = await registrarPedidoAgente({
+      accountId,
+      departamento: config.departamento,
+      chefe: config.nome,
+      tipo: "skill",
+      pedido: pedidoComTexto(acao.pedido, texto),
+      repositorio: acao.repositorio,
+      skill: acao.skill,
+      contextoExtra: {
+        acao: `cardapio-${acao.id}`,
+        rotulo: acao.rotulo,
+        formato: acao.formato ?? null,
+        ...(anterior ? { cadeia: anterior.cadeia, trabalhoAnterior: anterior.saida.slice(0, 12000) } : {}),
+      },
+    });
+    return { tipo: "chefe", execucaoId: id };
+  }
   const exec = await criarExecucao({
     accountId,
     departamento: config.departamento,

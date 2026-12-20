@@ -13,7 +13,8 @@ import { contaCentral, contaCentralLeitura, sessaoCentral } from "@/app/central/
 import { mensagemParaDono } from "@/lib/chefes/chamar-modelo";
 import { IDS_FONTE, type IdFonte } from "@/lib/central/carrossel";
 import { salvarNovaVersao, tornarPrincipal, vinculoDe } from "@/lib/central/estudio/pecas";
-import { gerarImagem, listarImagens, NOME_PROVEDOR_IMAGEM, type ImagemView } from "@/lib/central/estudio/imagens";
+import { gerarImagem, listarImagens, NOME_PROVEDOR_IMAGEM, SemChaveImagem, type ImagemView } from "@/lib/central/estudio/imagens";
+import { MENSAGEM_PEDIDO_AGENTE, registrarPedidoAgente } from "@/lib/central/pedidos-agente";
 import { numerosDoPost, postsDaConta, type NumerosPost, type PostConta } from "@/lib/central/estudio/posts";
 import { ETAPAS, type VinculoPost } from "@/lib/central/estudio/tipos";
 import { prisma } from "@/lib/prisma";
@@ -433,6 +434,18 @@ export async function gerarImagemAcao(dados: {
     revalidatePath("/central/redes/marca/imagens");
     return { erro: null, url: g.url, provedor: NOME_PROVEDOR_IMAGEM[g.provedor] };
   } catch (e) {
+    // Sem chave de imagem: o agente externo gera fora e entrega em Decisões.
+    if (e instanceof SemChaveImagem) {
+      await registrarPedidoAgente({
+        accountId: c.accountId,
+        departamento: "REDES",
+        chefe: "Editora Pauta",
+        tipo: "imagem",
+        pedido: `Gere a imagem desta cena, vertical 4:5, sem texto nem logotipo: ${r.data.cena}`,
+        contextoExtra: { cena: r.data.cena, entregaId: r.data.entregaId ?? null, referenciaUrl: r.data.referenciaUrl ?? null },
+      });
+      return { erro: MENSAGEM_PEDIDO_AGENTE };
+    }
     return { erro: e instanceof Error ? e.message : "Não deu para gerar a imagem agora." };
   }
 }

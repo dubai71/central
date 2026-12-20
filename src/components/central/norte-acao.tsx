@@ -136,6 +136,7 @@ export function CardNorte({
       const r = await gerarAcaoDaSemanaAcao();
       setGerando(false);
       if (r.erro) setErro(r.erro);
+      else if (r.aviso) setAviso(r.aviso);
       else {
         setIndice(acoes.length); // a nova entra no fim
         router.refresh();

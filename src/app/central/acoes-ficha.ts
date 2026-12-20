@@ -7,11 +7,12 @@
 import { revalidatePath } from "next/cache";
 import { z, ZodError } from "zod";
 
-import { contaCentral, contaCentralGeracao } from "@/app/central/_lib/sessao";
+import { contaCentral } from "@/app/central/_lib/sessao";
 import { chamarModelo, extrairJson, mensagemParaDono, usoDe } from "@/lib/chefes/chamar-modelo";
 import { salvarFicha, type DadosFichaNegocio } from "@/lib/negocio/ficha";
 import { deEtiquetas } from "@/lib/negocio/ficha-etiquetas";
 import { concluirExecucao, criarExecucao, falharExecucao, marcarRodando } from "@/lib/skills/execucoes";
+import { MENSAGEM_PEDIDO_AGENTE, registrarPedidoAgente, temChaveIA } from "@/lib/central/pedidos-agente";
 
 export type EstadoFicha = {
   ok: boolean;
@@ -116,9 +117,23 @@ export async function distribuirContextoFichaAcao(atual: Record<string, string>,
   if (t.length > LIMITE_COLADO) return { ok: false, erro: "O texto é grande demais. Cole até 20 mil caracteres." };
   let accountId: string;
   try {
-    ({ accountId } = await contaCentralGeracao());
+    ({ accountId } = await contaCentral());
   } catch (e) {
     return { ok: false, erro: mensagemParaDono(e, "Sem acesso agora.") };
+  }
+  // Sem chave de IA: o agente externo distribui o texto e a proposta volta
+  // como decisão para aprovar (nada é aplicado direto na ficha).
+  if (!(await temChaveIA(accountId))) {
+    await registrarPedidoAgente({
+      accountId,
+      departamento: "DIRETORIA",
+      chefe: "Norte",
+      tipo: "ficha-contexto",
+      pedido:
+        "Distribua o texto colado nos campos da ficha da empresa, só com o que o texto diz (não invente). Entregue a proposta campo a campo para o dono aprovar antes de aplicar.",
+      contextoExtra: { fichaAtual: atual, textoColado: t },
+    });
+    return { ok: false, erro: MENSAGEM_PEDIDO_AGENTE };
   }
   const ficha = Object.fromEntries(
     (["nomeNegocio", "cidade", "site", "objetivo", "objetivoOutro", "oQueVende", "paraQuem", "comoFala", "naoQuer"] as const).map((c) => [

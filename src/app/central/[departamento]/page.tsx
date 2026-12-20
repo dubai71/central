@@ -26,7 +26,6 @@ import {
   contexto,
   lerPeriodo,
 } from "../_lib/painel";
-import { podeGerarNaCentral } from "../_lib/sessao";
 
 type Props = {
   params: Promise<{ departamento: string }>;
@@ -74,7 +73,7 @@ export default async function PaginaDepartamento({ params, searchParams }: Props
   const dias = lerPeriodo(p);
   const slug = info.slug;
 
-  const [analise, numeros, entregas, vizinhos, serie, decisoes, prontas, podeGerar] = await Promise.all([
+  const [analise, numeros, entregas, vizinhos, serie, decisoes, prontas] = await Promise.all([
     blocoAnalise(c, info, dias),
     slug === "operacao" ? blocoNumeros(c, info, dias) : null,
     blocoEntregas(c, info),
@@ -82,7 +81,6 @@ export default async function PaginaDepartamento({ params, searchParams }: Props
     slug === "operacao" ? blocoSerie(c, dias) : null,
     blocoDecisoes(),
     c.accountId ? listarEntregas(c.accountId, { departamento: info.departamento }) : Promise.resolve([]),
-    c.accountId ? podeGerarNaCentral(c.accountId) : Promise.resolve(false),
   ]);
   const semConta = !c.accountId;
   const doDepartamento = decisoes.dado.filter((d) => d.slug === slug);
@@ -125,7 +123,7 @@ export default async function PaginaDepartamento({ params, searchParams }: Props
 
       <div className="cx-departamento" data-departamento={slug}>
         {/* Cardápio: cada skill do chefe vira um card com botão. */}
-        {acoesDoChefe(info.chefe).length ? <CardapioChefe chefe={info.chefe} ativo={podeGerar} /> : null}
+        {acoesDoChefe(info.chefe).length ? <CardapioChefe chefe={info.chefe} ativo={!!c.accountId} /> : null}
         {numerosDep}
         {slug === "operacao" && c.accountId ? <NumerosMes inicial={await numerosIniciais(c.accountId)} /> : null}
         {/* Peças prontas: nascem do "Aprovar" (Presença e Operação só leem números). */}

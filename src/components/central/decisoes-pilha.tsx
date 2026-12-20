@@ -323,7 +323,9 @@ export function PilhaDecisoes({
             : "AJUSTAR";
       iniciar(async () => {
         const r = await decidirAcao(d.id, decisao, ajuste);
-        if (r.destino) {
+        if (r.mensagem) {
+          setAviso(r.mensagem, true);
+        } else if (r.destino) {
           setAviso(`Foi para ${r.destino.rotulo}`, true, {
             rotulo: "Abrir",
             href: r.destino.href,
