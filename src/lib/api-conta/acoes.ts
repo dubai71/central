@@ -16,6 +16,8 @@ import { codificarTicket, decodificarTicket, dispararChefe } from "@/lib/central
 import { entregaView, listarEntregas, obterEntrega } from "@/lib/central/entregas";
 import { lerMes, listarExecucoes, totaisDoMes } from "@/lib/central/execucoes-painel";
 import { centralLiberada, podeGerarChefes } from "@/lib/central/liberacao";
+import { marcarPasso } from "@/lib/config";
+import { obterFicha, salvarFicha, type DadosFichaNegocio } from "@/lib/negocio/ficha";
 import { prisma } from "@/lib/prisma";
 
 import { escoposDe, type EscopoConta } from "./escopos";
@@ -63,6 +65,53 @@ export type AcaoConta = {
 
 const SLUGS = DEPARTAMENTOS_CENTRAL.map((d) => d.slug) as [string, ...string[]];
 
+/**
+ * Entrada da ficha espelhando fichaNegocioSchema (src/lib/negocio/ficha.ts).
+ * A entrada da ação precisa ser um ZodObject (o MCP gera o esquema JSON dela);
+ * quem valida de verdade, com as regras completas, é salvarFicha.
+ */
+const fichaEntradaSchema = z.object({
+  nomeNegocio: z.string().trim().min(1).max(120),
+  cidade: z.string().trim().min(1).max(120),
+  oQueVende: z.string().trim().min(1).max(4000),
+  paraQuem: z.string().trim().min(1).max(4000),
+  objetivo: z.enum(["MAIS_CLIENTES", "MAIS_VENDAS", "ORGANIZAR", "OUTRO"]),
+  objetivoOutro: z.string().trim().max(240).nullish(),
+  instagram: z.string().trim().max(300).nullish(),
+  site: z.string().trim().max(300).nullish(),
+  google: z.string().trim().max(300).nullish(),
+  youtube: z.string().trim().max(300).nullish(),
+  linkedin: z.string().trim().max(300).nullish(),
+  x: z.string().trim().max(300).nullish(),
+  comoFala: z.string().trim().max(4000).nullish(),
+  naoQuer: z.string().trim().max(4000).nullish(),
+  origem: z.enum(["MANUAL", "RASTRO"]).optional(),
+});
+
+/** A ficha como sai na API/MCP: sem id nem accountId, datas em ISO. */
+function fichaView(f: Awaited<ReturnType<typeof obterFicha>>) {
+  if (!f) return null;
+  return {
+    nomeNegocio: f.nomeNegocio,
+    cidade: f.cidade,
+    oQueVende: f.oQueVende,
+    paraQuem: f.paraQuem,
+    objetivo: f.objetivo,
+    objetivoOutro: f.objetivoOutro,
+    instagram: f.instagram,
+    site: f.site,
+    google: f.google,
+    youtube: f.youtube,
+    linkedin: f.linkedin,
+    x: f.x,
+    comoFala: f.comoFala,
+    naoQuer: f.naoQuer,
+    origem: f.origem,
+    criadaEm: f.criadaEm.toISOString(),
+    atualizadaEm: f.atualizadaEm.toISOString(),
+  };
+}
+
 async function exigirLiberada(accountId: string) {
   if (!(await centralLiberada(accountId)))
     throw new ErroConta(402, "plano_necessario", "Escolha um plano para continuar: o teste da conta acabou.");
@@ -96,7 +145,7 @@ export const ACOES_CONTA: AcaoConta[] = [
       return {
         conta: conta?.fichaNegocio?.nomeNegocio || conta?.nome || null,
         chave: { nome: chave.nome, escopos: escoposDe(chave) },
-        acoes: ACOES_CONTA.filter((a) => a.escopo === "livre" || escoposDe(chave).includes(a.escopo as EscopoConta)).map((a) => ({
+        acoes: ACOES_CONTA.filter((a) => podeUsar(chave, a)).map((a) => ({
           nome: a.nome,
           metodo: a.metodo,
           caminho: a.caminho,
@@ -289,6 +338,43 @@ export const ACOES_CONTA: AcaoConta[] = [
       return { meses: l.map((m) => ({ mes: m.mes, receita: m.receitaCentavos / 100, atendimentos: m.atendimentos, cancelados: m.cancelados, faltas: m.faltas, clientesAtivos: m.clientesAtivos, clientesNovos: m.clientesNovos, clientesSumidos: m.clientesSumidos, ateDia: m.ateDia })) };
     },
   },
+  // ------------------------------------------------------------------ agente: ficha da empresa
+  {
+    nome: "ler_ficha",
+    descricao: "A ficha da empresa desta conta (nome, cidade, o que vende, para quem, objetivo, redes, como fala e o que não quer), ou null se ainda não foi preenchida.",
+    escopo: "ficha",
+    metodo: "GET",
+    caminho: "/ficha",
+    entrada: z.object({}),
+    async executar({ accountId }) {
+      return { ficha: fichaView(await obterFicha(accountId)) };
+    },
+  },
+  {
+    nome: "preencher_ficha",
+    descricao:
+      "Preenche (ou atualiza) a ficha da empresa desta conta: a configuração inicial sem abrir o painel. Todos os chefes leem a ficha antes de trabalhar. Gravar também marca os passos do onboarding como vistos (IA e Buffer pulados de propósito continuam ligáveis depois em Conexões). Devolve a ficha salva.",
+    escopo: "ficha",
+    metodo: "POST",
+    caminho: "/ficha",
+    entrada: fichaEntradaSchema,
+    async executar({ accountId }, a) {
+      let ficha;
+      try {
+        ficha = await salvarFicha(accountId, a as DadosFichaNegocio);
+      } catch (e) {
+        if (e instanceof z.ZodError) {
+          const i = e.issues[0];
+          throw new ErroConta(400, "parametros_invalidos", `${i?.path.join(".") || "ficha"}: ${i?.message ?? "inválido"}`);
+        }
+        throw e;
+      }
+      // Configuração inicial feita pelo agente: o onboarding não precisa
+      // cobrar os passos de novo. IA e Buffer ficam para ligar depois.
+      for (const passo of ["visto.ia", "visto.negocio", "visto.buffer", "visto.pronto"]) await marcarPasso(passo);
+      return { ok: true, ficha: fichaView(ficha) };
+    },
+  },
   // ------------------------------------------------------------------ agente: publicação
   {
     nome: "fila_de_publicacao",
@@ -373,8 +459,19 @@ export function acaoPorRota(metodo: string, partes: string[]): { acao: AcaoConta
   return null;
 }
 
+/**
+ * Os seis escopos que existiam antes do escopo "ficha". Uma chave criada
+ * antes, com TODOS os seis (acesso total da época), também alcança a ficha:
+ * quem já tinha tudo não perde a configuração inicial por um escopo novo.
+ * Chave com menos que isso continua precisando do escopo "ficha" explícito.
+ */
+const ESCOPOS_LEGADOS: EscopoConta[] = ["leitura", "decisoes", "pedidos", "redes", "numeros", "publicar"];
+
 export function podeUsar(chave: ChaveConta, acao: AcaoConta): boolean {
-  return acao.escopo === "livre" || escoposDe(chave).includes(acao.escopo as EscopoConta);
+  if (acao.escopo === "livre") return true;
+  const escopos = escoposDe(chave);
+  if (escopos.includes(acao.escopo)) return true;
+  return acao.escopo === "ficha" && ESCOPOS_LEGADOS.every((e) => escopos.includes(e));
 }
 
 /** Valida os argumentos com o esquema da ação; erro 400 com o primeiro problema. */

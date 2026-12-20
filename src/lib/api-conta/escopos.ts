@@ -6,6 +6,8 @@
  * redes: o agente manda perfil, seguidores e posts das redes (sem API oficial).
  * numeros: o agente informa os números do mês (faturamento, atendimentos…).
  * publicar: o agente lê a fila de peças aprovadas e marca o que publicou.
+ * ficha: o agente lê e preenche a ficha da empresa (a configuração inicial,
+ * sem precisar abrir o painel).
  */
 export const ESCOPOS_CONTA = [
   { id: "leitura", rotulo: "Ler", descricao: "Decisões, entregas, execuções e o status dos pedidos." },
@@ -14,6 +16,7 @@ export const ESCOPOS_CONTA = [
   { id: "redes", rotulo: "Redes", descricao: "Mandar perfil, seguidores, posts e métricas das redes, sem API oficial." },
   { id: "numeros", rotulo: "Números", descricao: "Informar os números do mês: faturamento, atendimentos, clientes." },
   { id: "publicar", rotulo: "Publicar", descricao: "Ler a fila de peças aprovadas e marcar o que foi publicado." },
+  { id: "ficha", rotulo: "Ficha", descricao: "Ler e preencher a ficha da empresa: o que vende, para quem, como fala e o que não quer." },
 ] as const;
 
 export type EscopoConta = (typeof ESCOPOS_CONTA)[number]["id"];
