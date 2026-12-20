@@ -191,6 +191,68 @@ export const ACOES_CONTA: AcaoConta[] = [
     },
   },
   {
+    nome: "criar_decisao",
+    descricao:
+      "Entrega trabalho pronto, feito pelo agente fora da Central, direto em Decisões para o dono aprovar ou passar no painel. Não usa chave de IA. Nasce pendente: o agente não aprova a própria entrega.",
+    escopo: "entregas",
+    metodo: "POST",
+    caminho: "/decisoes/criar",
+    entrada: z.object({
+      departamento: z.enum(SLUGS),
+      titulo: z.string().trim().min(1).max(120),
+      conteudo: z.string().trim().min(1).max(20000),
+      pedido: z.string().trim().max(2000).optional(),
+    }),
+    async executar({ accountId, chave }, a) {
+      const dep = departamentoPorSlug(String(a.departamento))!;
+      const titulo = String(a.titulo).trim();
+      const pedido = String(a.pedido ?? "").trim() || titulo;
+      const agora = new Date();
+      // A tela de Decisões lê o "Você pediu:" da entrada da execução pai
+      // (pedidoDaEntrada em dados.ts), então a entrega nasce como no fluxo
+      // dos chefes: pai CHEFE concluída com o pedido, filha SKILL pendente
+      // com o conteúdo. Sem modelo nem provedor: quem trabalhou foi o agente.
+      const decisao = await prisma.$transaction(async (tx) => {
+        const pai = await tx.execucaoSkill.create({
+          data: {
+            accountId,
+            departamento: dep.departamento,
+            chefe: dep.chefe,
+            tipo: "CHEFE",
+            entrada: { pedido, imagens: 0, origem: "agente-mcp", agente: chave.nome },
+            status: "CONCLUIDA",
+            iniciadaEm: agora,
+            concluidaEm: agora,
+          },
+          select: { id: true },
+        });
+        return tx.execucaoSkill.create({
+          data: {
+            accountId,
+            departamento: dep.departamento,
+            chefe: dep.chefe,
+            tipo: "SKILL",
+            execucaoPaiId: pai.id,
+            entrada: { origem: "agente-mcp", agente: chave.nome, pedido },
+            saida: String(a.conteudo),
+            titulo,
+            status: "CONCLUIDA",
+            decisao: "PENDENTE",
+            iniciadaEm: agora,
+            concluidaEm: agora,
+            modelo: null,
+            provedor: null,
+            tokensEntrada: 0,
+            tokensSaida: 0,
+            custoMicroUsd: 0,
+          },
+          select: { id: true, chefe: true, titulo: true },
+        });
+      });
+      return { ok: true, id: decisao.id, chefe: decisao.chefe, departamento: dep.slug, titulo: decisao.titulo, decisao: "PENDENTE" };
+    },
+  },
+  {
     nome: "listar_entregas",
     descricao: "Peças prontas que os chefes produziram, das mais novas para as mais antigas. Filtra por departamento.",
     escopo: "leitura",
@@ -441,29 +503,35 @@ export function acaoPorNome(nome: string): AcaoConta | undefined {
 
 /** Acha a ação pelo método e caminho; devolve os parâmetros do caminho. */
 export function acaoPorRota(metodo: string, partes: string[]): { acao: AcaoConta; params: Record<string, string> } | null {
+  // Segmento literal ganha de parâmetro: POST /decisoes/criar é criar_decisao,
+  // não decidir com id "criar".
+  let melhor: { acao: AcaoConta; params: Record<string, string>; literais: number } | null = null;
   for (const acao of ACOES_CONTA) {
     if (acao.metodo !== metodo) continue;
     const molde = acao.caminho.split("/").filter(Boolean);
     if (molde.length !== partes.length) continue;
     const params: Record<string, string> = {};
+    let literais = 0;
     const casa = molde.every((m, i) => {
       const p = /^\{(\w+)\}$/.exec(m);
       if (p) {
         params[p[1]!] = decodeURIComponent(partes[i]!);
         return true;
       }
+      literais += 1;
       return m === partes[i];
     });
-    if (casa) return { acao, params };
+    if (casa && (!melhor || literais > melhor.literais)) melhor = { acao, params, literais };
   }
-  return null;
+  return melhor ? { acao: melhor.acao, params: melhor.params } : null;
 }
 
 /**
- * Os seis escopos que existiam antes do escopo "ficha". Uma chave criada
- * antes, com TODOS os seis (acesso total da época), também alcança a ficha:
- * quem já tinha tudo não perde a configuração inicial por um escopo novo.
- * Chave com menos que isso continua precisando do escopo "ficha" explícito.
+ * Os seis escopos que existiam antes dos escopos "ficha" e "entregas". Uma
+ * chave criada antes, com TODOS os seis (acesso total da época), também
+ * alcança a ficha e as entregas: quem já tinha tudo não perde a configuração
+ * inicial nem a entrega via agente por um escopo novo. Chave com menos que
+ * isso continua precisando do escopo novo explícito.
  */
 const ESCOPOS_LEGADOS: EscopoConta[] = ["leitura", "decisoes", "pedidos", "redes", "numeros", "publicar"];
 
@@ -471,7 +539,7 @@ export function podeUsar(chave: ChaveConta, acao: AcaoConta): boolean {
   if (acao.escopo === "livre") return true;
   const escopos = escoposDe(chave);
   if (escopos.includes(acao.escopo)) return true;
-  return acao.escopo === "ficha" && ESCOPOS_LEGADOS.every((e) => escopos.includes(e));
+  return (acao.escopo === "ficha" || acao.escopo === "entregas") && ESCOPOS_LEGADOS.every((e) => escopos.includes(e));
 }
 
 /** Valida os argumentos com o esquema da ação; erro 400 com o primeiro problema. */

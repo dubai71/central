@@ -8,6 +8,8 @@
  * publicar: o agente lê a fila de peças aprovadas e marca o que publicou.
  * ficha: o agente lê e preenche a ficha da empresa (a configuração inicial,
  * sem precisar abrir o painel).
+ * entregas: o agente entrega trabalho pronto para Decisões, sem chave de IA
+ * (ele fez o trabalho fora; quem aprova é o dono, no painel).
  */
 export const ESCOPOS_CONTA = [
   { id: "leitura", rotulo: "Ler", descricao: "Decisões, entregas, execuções e o status dos pedidos." },
@@ -17,6 +19,7 @@ export const ESCOPOS_CONTA = [
   { id: "numeros", rotulo: "Números", descricao: "Informar os números do mês: faturamento, atendimentos, clientes." },
   { id: "publicar", rotulo: "Publicar", descricao: "Ler a fila de peças aprovadas e marcar o que foi publicado." },
   { id: "ficha", rotulo: "Ficha", descricao: "Ler e preencher a ficha da empresa: o que vende, para quem, como fala e o que não quer." },
+  { id: "entregas", rotulo: "Entregas", descricao: "Entregar trabalho pronto para Decisões, sem chave de IA. Nasce pendente: quem aprova é você." },
 ] as const;
 
 export type EscopoConta = (typeof ESCOPOS_CONTA)[number]["id"];

@@ -90,8 +90,9 @@ export function TravaChefes({
               Conecte a sua chave de IA
             </h2>
             <p className="cx-card-sub">
-              A Central trabalha só com a sua chave: Anthropic, OpenAI, Google, DeepSeek ou xAI, no modelo que você quiser.
-              Você cola a chave uma vez em Conexões, a Central testa na hora e os chefes começam.
+              Os chefes daqui trabalham com a sua chave: Anthropic, OpenAI, Google, DeepSeek ou xAI, no modelo que você
+              quiser. Você cola a chave uma vez em Conexões, a Central testa na hora e os chefes começam. Sem chave, o
+              agente conectado via MCP faz o trabalho fora daqui e entrega em Decisões para você aprovar.
             </p>
             <Link href="/central/conexoes#chave-ia" className="cx-botao cx-botao--azul" onClick={() => setAbertoChave(false)}>
               Ir para Conexões
